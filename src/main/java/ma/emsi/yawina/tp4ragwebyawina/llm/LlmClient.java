@@ -1,3 +1,4 @@
+
 package ma.emsi.yawina.tp4ragwebyawina.llm;
 
 import dev.langchain4j.memory.ChatMemory;
@@ -14,13 +15,18 @@ import dev.langchain4j.data.document.parser.apache.tika.ApacheTikaDocumentParser
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
+
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.bgesmallenv15.BgeSmallEnV15EmbeddingModel;
+
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.rag.DefaultRetrievalAugmentor;
 import dev.langchain4j.rag.RetrievalAugmentor;
 import dev.langchain4j.rag.query.router.DefaultQueryRouter;
+import dev.langchain4j.rag.query.transformer.QueryTransformer;
+import dev.langchain4j.rag.query.transformer.CompressingQueryTransformer;
+
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 
 import jakarta.enterprise.context.Dependent;
@@ -46,30 +52,35 @@ public class LlmClient implements Serializable {
                 .logResponses(true)
                 .build();
 
-        // Modele d'embedding
         EmbeddingModel embeddingModel =
                 new BgeSmallEnV15EmbeddingModel();
 
-        // Retriever du support de cours
+        // Création des retrievers pour les deux PDF
         ContentRetriever ragRetriever =
                 createRetriever("rag.pdf", embeddingModel);
 
-        // Retriever de la brochure EMSI
         ContentRetriever emsiRetriever =
                 createRetriever("Brochure-EMSI.pdf", embeddingModel);
 
-        // Interrogation des deux retrievers
+        // Transformation des questions
+        QueryTransformer queryTransformer =
+                CompressingQueryTransformer.builder()
+                        .chatModel(model)
+                        .build();
+
+        // Configuration du RAG
         RetrievalAugmentor retrievalAugmentor =
                 DefaultRetrievalAugmentor.builder()
+                        .queryTransformer(queryTransformer)
                         .queryRouter(new DefaultQueryRouter(
                                 ragRetriever, emsiRetriever))
                         .build();
 
-        // Memoire de conversation
+        // Mémoire de conversation
         this.chatMemory =
                 MessageWindowChatMemory.withMaxMessages(20);
 
-        // Creation de l'assistant
+        // Création de l'assistant
         this.assistant = AiServices.builder(Assistant.class)
                 .chatModel(model)
                 .chatMemory(chatMemory)
@@ -80,27 +91,24 @@ public class LlmClient implements Serializable {
     private ContentRetriever createRetriever(
             String fileName, EmbeddingModel embeddingModel) {
 
-        // Chargement du document PDF
         Document document = ClassPathDocumentLoader.loadDocument(
-                fileName, new ApacheTikaDocumentParser());
+                fileName,
+                new ApacheTikaDocumentParser()
+        );
 
-        // Decoupage du document
         DocumentSplitter splitter =
                 DocumentSplitters.recursive(300, 30);
 
         List<TextSegment> segments = splitter.split(document);
 
-        // Generation des embeddings
         List<Embedding> embeddings =
                 embeddingModel.embedAll(segments).content();
 
-        // Stockage des embeddings
         InMemoryEmbeddingStore<TextSegment> embeddingStore =
                 new InMemoryEmbeddingStore<>();
 
         embeddingStore.addAll(embeddings, segments);
 
-        // Creation du retriever
         return EmbeddingStoreContentRetriever.builder()
                 .embeddingStore(embeddingStore)
                 .embeddingModel(embeddingModel)
@@ -110,16 +118,12 @@ public class LlmClient implements Serializable {
     }
 
     public void setSystemRole(String systemRole) {
-
         this.systemRole = systemRole;
-
         chatMemory.clear();
-
         chatMemory.add(SystemMessage.from(systemRole));
     }
 
     public String chat(String prompt) {
-
         return assistant.chat(prompt);
     }
 }
