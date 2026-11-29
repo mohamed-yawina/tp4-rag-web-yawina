@@ -23,9 +23,12 @@ import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.rag.DefaultRetrievalAugmentor;
 import dev.langchain4j.rag.RetrievalAugmentor;
-import dev.langchain4j.rag.query.router.DefaultQueryRouter;
+
 import dev.langchain4j.rag.query.transformer.QueryTransformer;
 import dev.langchain4j.rag.query.transformer.CompressingQueryTransformer;
+
+import dev.langchain4j.rag.query.router.QueryRouter;
+import dev.langchain4j.rag.query.router.LanguageModelQueryRouter;
 
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 
@@ -33,6 +36,7 @@ import jakarta.enterprise.context.Dependent;
 
 import java.io.Serializable;
 import java.util.List;
+import java.util.Map;
 
 @Dependent
 public class LlmClient implements Serializable {
@@ -62,18 +66,28 @@ public class LlmClient implements Serializable {
         ContentRetriever emsiRetriever =
                 createRetriever("Brochure-EMSI.pdf", embeddingModel);
 
-        // Transformation des questions
+        // Fonctionnalité 1 : transformation des questions
         QueryTransformer queryTransformer =
                 CompressingQueryTransformer.builder()
                         .chatModel(model)
                         .build();
 
-        // Configuration du RAG
+        // Fonctionnalité 2 : routage intelligent
+        Map<ContentRetriever, String> descriptions = Map.of(
+                ragRetriever,
+                "Support de cours sur le RAG, le fine-tuning et les modèles de langage.",
+                emsiRetriever,
+                "Brochure de l'EMSI : formations, filières, admissions et présentation de l'école."
+        );
+
+        QueryRouter queryRouter =
+                new LanguageModelQueryRouter(model, descriptions);
+
+        // Configuration du RAG avec les deux fonctionnalités
         RetrievalAugmentor retrievalAugmentor =
                 DefaultRetrievalAugmentor.builder()
                         .queryTransformer(queryTransformer)
-                        .queryRouter(new DefaultQueryRouter(
-                                ragRetriever, emsiRetriever))
+                        .queryRouter(queryRouter)
                         .build();
 
         // Mémoire de conversation
